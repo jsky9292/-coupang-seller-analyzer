@@ -74,6 +74,16 @@ class CoupangDashboard {
     document.getElementById('viewAllProductsBtn')?.addEventListener('click', () => {
       this.showAllProducts();
     });
+
+    // 리뷰 분석 버튼
+    document.getElementById('analyzeReviewsBtn')?.addEventListener('click', async () => {
+      await this.analyzeCompetitorReviews();
+    });
+
+    // 상세페이지 콘텐츠 생성 버튼
+    document.getElementById('generatePageContentBtn')?.addEventListener('click', async () => {
+      await this.generateProductPageContent();
+    });
   }
 
   // 초기 데이터 로드
@@ -555,11 +565,53 @@ class CoupangDashboard {
     document.querySelectorAll('.control-btn').forEach(btn => {
       btn.classList.remove('active');
     });
-    
+
     // 클릭된 탭 활성화
     document.getElementById(tabId).classList.add('active');
-    
-    // 탭별 내용 전환 (실제 구현에서는 각 탭의 내용을 보여주도록)
+
+    // 모든 섹션 숨기기
+    const sections = [
+      'reviewAnalysisSection',
+      'pageContentSection'
+    ];
+    sections.forEach(sectionId => {
+      const section = document.getElementById(sectionId);
+      if (section) section.style.display = 'none';
+    });
+
+    // 메인 그리드와 인사이트 패널 표시/숨김
+    const mainGrid = document.querySelector('.dashboard-grid');
+    const insightsPanel = document.querySelector('.insights-panel');
+    const statsOverview = document.querySelector('.stats-overview');
+
+    // 탭별 내용 전환
+    switch(tabId) {
+      case 'overviewBtn':
+        mainGrid.style.display = 'grid';
+        insightsPanel.style.display = 'block';
+        statsOverview.style.display = 'block';
+        break;
+
+      case 'reviewAnalysisBtn':
+        mainGrid.style.display = 'none';
+        insightsPanel.style.display = 'none';
+        statsOverview.style.display = 'none';
+        document.getElementById('reviewAnalysisSection').style.display = 'block';
+        break;
+
+      case 'pageContentBtn':
+        mainGrid.style.display = 'none';
+        insightsPanel.style.display = 'none';
+        statsOverview.style.display = 'none';
+        document.getElementById('pageContentSection').style.display = 'block';
+        break;
+
+      default:
+        mainGrid.style.display = 'grid';
+        insightsPanel.style.display = 'block';
+        statsOverview.style.display = 'block';
+    }
+
     console.log(`탭 전환: ${tabId}`);
   }
 
@@ -691,6 +743,244 @@ class CoupangDashboard {
   // 전체 상품 보기
   showAllProducts() {
     alert('전체 상품 보기 기능은 개발 중입니다.');
+  }
+
+  // 경쟁사 리뷰 비교 분석
+  async analyzeCompetitorReviews() {
+    try {
+      this.showLoading();
+
+      // Chrome Storage에서 상품 상세 데이터 가져오기
+      const allData = await chrome.storage.local.get();
+      const productDetails = Object.entries(allData)
+        .filter(([key]) => key.startsWith('product_detail_'))
+        .map(([key, value]) => value)
+        .filter(product => product.reviewData); // 리뷰 데이터가 있는 것만
+
+      if (productDetails.length === 0) {
+        alert('리뷰 데이터가 없습니다. 먼저 상품 상세 페이지에서 리뷰를 분석해주세요.');
+        this.hideLoading();
+        return;
+      }
+
+      // Background Script에 리뷰 비교 요청
+      const response = await chrome.runtime.sendMessage({
+        action: 'compareReviews',
+        products: productDetails
+      });
+
+      if (response.comparison) {
+        this.displayReviewComparison(response.comparison);
+      } else {
+        throw new Error('리뷰 비교 분석 실패');
+      }
+
+      this.hideLoading();
+    } catch (error) {
+      console.error('리뷰 분석 오류:', error);
+      alert('리뷰 분석 중 오류가 발생했습니다: ' + error.message);
+      this.hideLoading();
+    }
+  }
+
+  // 리뷰 비교 결과 표시
+  displayReviewComparison(comparison) {
+    console.log('리뷰 비교 결과:', comparison);
+
+    // 요약 통계 업데이트
+    document.getElementById('totalReviewsAnalyzed').textContent =
+      comparison.summary.totalReviews.toLocaleString();
+    document.getElementById('avgReviewRating').textContent =
+      comparison.summary.averageRating.toFixed(1);
+
+    // 이미지 리뷰 비율 계산
+    const avgImageRate = comparison.products.reduce((sum, p) => sum + p.imageReviewRate, 0) /
+                         comparison.products.length;
+    document.getElementById('imageReviewPercentage').textContent =
+      Math.round(avgImageRate) + '%';
+
+    // 공통 강점 표시
+    const strengthsContainer = document.getElementById('commonStrengthsContainer');
+    if (comparison.commonStrengths.length > 0) {
+      strengthsContainer.innerHTML = comparison.commonStrengths.map(strength => `
+        <div style="
+          background: #d4edda;
+          color: #155724;
+          padding: 8px 16px;
+          border-radius: 20px;
+          font-size: 13px;
+          font-weight: 600;
+        ">
+          ${strength.keyword} (${strength.mentions}회)
+        </div>
+      `).join('');
+    } else {
+      strengthsContainer.innerHTML = '<p style="color: #666;">발견된 공통 강점이 없습니다.</p>';
+    }
+
+    // 공통 약점 표시
+    const weaknessesContainer = document.getElementById('commonWeaknessesContainer');
+    if (comparison.commonWeaknesses.length > 0) {
+      weaknessesContainer.innerHTML = comparison.commonWeaknesses.map(weakness => `
+        <div style="
+          background: #f8d7da;
+          color: #721c24;
+          padding: 8px 16px;
+          border-radius: 20px;
+          font-size: 13px;
+          font-weight: 600;
+        ">
+          ${weakness.keyword} (${weakness.mentions}회)
+        </div>
+      `).join('');
+    } else {
+      weaknessesContainer.innerHTML = '<p style="color: #666;">발견된 공통 불만사항이 없습니다.</p>';
+    }
+
+    // 차별화 포인트 표시
+    const differentiatorsContainer = document.getElementById('differentiatorsContainer');
+    if (comparison.differentiators.length > 0) {
+      differentiatorsContainer.innerHTML = comparison.differentiators.map(diff => `
+        <div class="insight-card">
+          <div class="insight-title">${this.getDifferentiatorIcon(diff.type)} ${diff.title}</div>
+          <div class="insight-content">
+            <strong>키워드:</strong> ${diff.keywords.join(', ')}<br>
+            <strong>제안:</strong> ${diff.suggestion}
+          </div>
+        </div>
+      `).join('');
+    } else {
+      differentiatorsContainer.innerHTML = '<p style="color: #666;">차별화 기회를 찾지 못했습니다.</p>';
+    }
+
+    // 리뷰 비교 데이터 저장 (상세페이지 제작에 활용)
+    this.reviewComparisonData = comparison;
+  }
+
+  // 차별화 포인트 아이콘
+  getDifferentiatorIcon(type) {
+    switch(type) {
+      case 'success_factor': return '⭐';
+      case 'avoid': return '⚠️';
+      case 'opportunity': return '💡';
+      default: return '🎯';
+    }
+  }
+
+  // 상세페이지 콘텐츠 생성
+  async generateProductPageContent() {
+    try {
+      this.showLoading();
+
+      // 가장 최근에 분석한 상품 데이터 가져오기
+      const allData = await chrome.storage.local.get();
+      const productDetails = Object.entries(allData)
+        .filter(([key]) => key.startsWith('product_detail_'))
+        .map(([key, value]) => ({ key, ...value }))
+        .sort((a, b) => parseInt(b.key.split('_').pop()) - parseInt(a.key.split('_').pop()));
+
+      if (productDetails.length === 0 || !productDetails[0].reviewData) {
+        alert('상품 리뷰 데이터가 없습니다. 먼저 상품 상세 페이지에서 리뷰를 분석해주세요.');
+        this.hideLoading();
+        return;
+      }
+
+      const latestProduct = productDetails[0];
+
+      // Background Script에 콘텐츠 생성 요청
+      const response = await chrome.runtime.sendMessage({
+        action: 'generatePageContent',
+        productData: latestProduct
+      });
+
+      if (response.content) {
+        this.displayPageContent(response.content);
+      } else {
+        throw new Error('콘텐츠 생성 실패');
+      }
+
+      this.hideLoading();
+    } catch (error) {
+      console.error('콘텐츠 생성 오류:', error);
+      alert('상세페이지 콘텐츠 생성 중 오류가 발생했습니다: ' + error.message);
+      this.hideLoading();
+    }
+  }
+
+  // 상세페이지 콘텐츠 표시
+  displayPageContent(content) {
+    console.log('상세페이지 콘텐츠:', content);
+
+    // 추천사항 표시
+    const recommendationsContainer = document.getElementById('pageRecommendationsContainer');
+    if (this.reviewComparisonData && this.reviewComparisonData.recommendations) {
+      recommendationsContainer.innerHTML = this.reviewComparisonData.recommendations.map(rec => `
+        <div class="insight-card" style="margin-bottom: 15px;">
+          <div class="insight-title">
+            ${this.getPriorityIcon(rec.priority)} ${rec.section}
+          </div>
+          <div class="insight-content">
+            <strong>${rec.content}</strong><br>
+            <span style="color: #666; font-size: 13px;">${rec.action}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 메인 카피 표시
+    document.getElementById('mainCopyContainer').textContent = content.heroSection.mainCopy;
+
+    // 서브 카피 표시
+    const subCopiesContainer = document.getElementById('subCopiesContainer');
+    subCopiesContainer.innerHTML = content.heroSection.subCopies.map(copy => `
+      <div style="margin: 5px 0;">${copy}</div>
+    `).join('');
+
+    // 특징 표시
+    const featuresContainer = document.getElementById('featuresContainer');
+    featuresContainer.innerHTML = content.features.map(feature => `
+      <div style="
+        background: ${feature.emphasis === 'high' ? '#e3f2fd' : '#f8f9fa'};
+        padding: 20px;
+        border-radius: 12px;
+        border-left: 4px solid ${feature.emphasis === 'high' ? '#2196f3' : '#e9ecef'};
+      ">
+        <div style="font-weight: 600; font-size: 16px; margin-bottom: 8px; color: #2c3e50;">
+          ${feature.order}. ${feature.title}
+        </div>
+        <div style="font-size: 14px; color: #6c757d;">
+          ${feature.description}
+        </div>
+      </div>
+    `).join('');
+
+    // FAQ 표시
+    const faqContainer = document.getElementById('faqContainer');
+    faqContainer.innerHTML = content.faq.map(item => `
+      <div style="
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 8px;
+        border-left: 3px solid #667eea;
+      ">
+        <div style="font-weight: 600; margin-bottom: 8px; color: #2c3e50;">
+          Q: ${item.question}
+        </div>
+        <div style="font-size: 14px; color: #6c757d;">
+          A: ${item.answer}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // 우선순위 아이콘
+  getPriorityIcon(priority) {
+    switch(priority) {
+      case 'high': return '🔴';
+      case 'medium': return '🟡';
+      case 'low': return '🟢';
+      default: return '⚪';
+    }
   }
 }
 

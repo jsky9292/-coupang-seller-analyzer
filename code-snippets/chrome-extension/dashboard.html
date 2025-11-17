@@ -462,7 +462,9 @@
       <!-- 컨트롤 버튼들 -->
       <div class="dashboard-controls">
         <button class="control-btn active" id="overviewBtn">📊 개요</button>
+        <button class="control-btn" id="reviewAnalysisBtn">💬 리뷰 분석</button>
         <button class="control-btn" id="competitionBtn">🏆 경쟁 분석</button>
+        <button class="control-btn" id="pageContentBtn">📄 상세페이지</button>
         <button class="control-btn" id="trendsBtn">📈 트렌드</button>
         <button class="control-btn" id="opportunitiesBtn">💡 기회</button>
         <button class="control-btn" id="exportBtn">📤 내보내기</button>
@@ -621,6 +623,106 @@
             경쟁자들의 강점과 약점을 분석하여 차별화 포인트를 찾고 있습니다...
           </div>
           <button class="insight-action">분석 보기</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 리뷰 분석 섹션 (숨김 상태) -->
+    <div class="dashboard-card" id="reviewAnalysisSection" style="display: none;">
+      <div class="card-header">
+        <h2 class="card-title">💬 리뷰 분석</h2>
+        <button class="card-action" id="analyzeReviewsBtn">리뷰 비교 분석</button>
+      </div>
+
+      <!-- 리뷰 요약 통계 -->
+      <div class="stats-grid" style="margin-bottom: 20px;">
+        <div class="stat-item">
+          <div class="stat-number" id="totalReviewsAnalyzed">0</div>
+          <div class="stat-label">분석된 리뷰</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number" id="avgReviewRating">0.0</div>
+          <div class="stat-label">평균 평점</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number" id="imageReviewPercentage">0%</div>
+          <div class="stat-label">이미지 리뷰 비율</div>
+        </div>
+      </div>
+
+      <!-- 공통 강점 -->
+      <div style="margin-bottom: 30px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          ✅ 고객이 자주 언급하는 강점
+        </h3>
+        <div id="commonStrengthsContainer" style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <!-- 키워드 태그들이 여기에 동적으로 추가됩니다 -->
+        </div>
+      </div>
+
+      <!-- 공통 약점 -->
+      <div style="margin-bottom: 30px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          ⚠️ 경쟁사 제품의 공통 불만사항
+        </h3>
+        <div id="commonWeaknessesContainer" style="display: flex; flex-wrap: wrap; gap: 10px;">
+          <!-- 키워드 태그들이 여기에 동적으로 추가됩니다 -->
+        </div>
+      </div>
+
+      <!-- 차별화 포인트 -->
+      <div style="margin-bottom: 30px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          🎯 발견된 차별화 기회
+        </h3>
+        <div id="differentiatorsContainer" class="insights-grid">
+          <!-- 차별화 카드들이 여기에 동적으로 추가됩니다 -->
+        </div>
+      </div>
+    </div>
+
+    <!-- 상세페이지 제작 가이드 섹션 (숨김 상태) -->
+    <div class="dashboard-card" id="pageContentSection" style="display: none;">
+      <div class="card-header">
+        <h2 class="card-title">📄 상세페이지 제작 가이드</h2>
+        <button class="card-action" id="generatePageContentBtn">콘텐츠 생성</button>
+      </div>
+
+      <!-- 추천사항 -->
+      <div id="pageRecommendationsContainer" style="margin-bottom: 20px;">
+        <!-- 추천사항이 여기에 동적으로 추가됩니다 -->
+      </div>
+
+      <!-- 헤더 카피 -->
+      <div style="margin-bottom: 30px; padding: 20px; background: #f8f9fa; border-radius: 12px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          🎨 추천 헤더 카피
+        </h3>
+        <div id="mainCopyContainer" style="font-size: 20px; font-weight: 700; margin-bottom: 10px; color: #667eea;">
+          <!-- 메인 카피 -->
+        </div>
+        <div id="subCopiesContainer" style="font-size: 14px; color: #6c757d;">
+          <!-- 서브 카피들 -->
+        </div>
+      </div>
+
+      <!-- 주요 특징 -->
+      <div style="margin-bottom: 30px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          ⭐ 강조해야 할 특징
+        </h3>
+        <div id="featuresContainer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px;">
+          <!-- 특징 카드들이 여기에 동적으로 추가됩니다 -->
+        </div>
+      </div>
+
+      <!-- FAQ -->
+      <div style="margin-bottom: 30px;">
+        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 15px; color: #2c3e50;">
+          ❓ 추천 FAQ
+        </h3>
+        <div id="faqContainer" style="display: flex; flex-direction: column; gap: 15px;">
+          <!-- FAQ 아이템들이 여기에 동적으로 추가됩니다 -->
         </div>
       </div>
     </div>

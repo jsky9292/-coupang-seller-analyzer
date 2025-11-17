@@ -86,9 +86,9 @@ class CoupangAnalyzer {
   }
 
   // 상품 상세 페이지 분석
-  analyzeProductPage() {
+  async analyzeProductPage() {
     console.log('📝 상품 상세 페이지 분석 중...');
-    
+
     const productData = {
       name: document.querySelector('.prod-buy-header__title')?.textContent?.trim(),
       price: this.extractPrice(document.querySelector('.total-price')?.textContent),
@@ -96,11 +96,256 @@ class CoupangAnalyzer {
       rating: this.extractRating(document.querySelector('.rating-star-num')),
       options: this.extractOptions(),
       seller: document.querySelector('.prod-sale-vendor-name')?.textContent?.trim(),
-      delivery: document.querySelector('.prod-shipping-fee-message')?.textContent?.trim()
+      delivery: document.querySelector('.prod-shipping-fee-message')?.textContent?.trim(),
+      reviewData: await this.extractReviews()
     };
-    
+
     console.log('상품 상세 정보:', productData);
     this.saveProductDetail(productData);
+  }
+
+  // 리뷰 데이터 추출
+  async extractReviews() {
+    console.log('💬 리뷰 데이터 추출 중...');
+
+    const reviews = [];
+    const reviewElements = document.querySelectorAll('.sdp-review__article__list__item');
+
+    reviewElements.forEach((reviewEl, index) => {
+      try {
+        const reviewData = {
+          id: index + 1,
+          // 리뷰 작성자
+          author: reviewEl.querySelector('.sdp-review__article__list__info__user__name')?.textContent?.trim() || '익명',
+          // 평점
+          rating: this.extractReviewRating(reviewEl),
+          // 리뷰 날짜
+          date: reviewEl.querySelector('.sdp-review__article__list__info__product-info__reg-date')?.textContent?.trim() || '',
+          // 리뷰 내용
+          content: reviewEl.querySelector('.sdp-review__article__list__review__content')?.textContent?.trim() || '',
+          // 구매 옵션
+          option: reviewEl.querySelector('.sdp-review__article__list__info__product-info__name')?.textContent?.trim() || '',
+          // 헬프풀 카운트
+          helpful: this.extractNumber(reviewEl.querySelector('.sdp-review__article__list__help__count')?.textContent),
+          // 이미지 여부
+          hasImage: !!reviewEl.querySelector('.sdp-review__article__list__thumbnail'),
+          // 리뷰 타입 (프리미엄, 일반)
+          isPremium: reviewEl.classList.contains('sdp-review__article__list__item--premium')
+        };
+
+        reviews.push(reviewData);
+      } catch (error) {
+        console.error('리뷰 추출 오류:', error);
+      }
+    });
+
+    console.log(`✅ ${reviews.length}개 리뷰 추출 완료`);
+
+    // 리뷰 분석 수행
+    const analysis = this.analyzeReviews(reviews);
+
+    return {
+      reviews: reviews,
+      analysis: analysis,
+      totalCount: reviews.length
+    };
+  }
+
+  // 리뷰 평점 추출
+  extractReviewRating(reviewElement) {
+    const ratingEl = reviewElement.querySelector('.sdp-review__article__list__info__product-info__star-orange');
+    if (!ratingEl) return 0;
+
+    const width = ratingEl.style.width || '0%';
+    const percentage = parseInt(width);
+    return Math.round((percentage / 100) * 5 * 10) / 10; // 0-5점 범위로 변환
+  }
+
+  // 리뷰 분석
+  analyzeReviews(reviews) {
+    if (reviews.length === 0) {
+      return {
+        summary: {
+          totalReviews: 0,
+          averageRating: 0,
+          ratingDistribution: {},
+          imageReviewRate: 0
+        },
+        keywords: {
+          positive: [],
+          negative: []
+        },
+        insights: []
+      };
+    }
+
+    // 평점 분포
+    const ratingDistribution = {
+      5: 0, 4: 0, 3: 0, 2: 0, 1: 0
+    };
+    let totalRating = 0;
+    let imageReviewCount = 0;
+
+    reviews.forEach(review => {
+      const roundedRating = Math.round(review.rating);
+      ratingDistribution[roundedRating] = (ratingDistribution[roundedRating] || 0) + 1;
+      totalRating += review.rating;
+      if (review.hasImage) imageReviewCount++;
+    });
+
+    const averageRating = totalRating / reviews.length;
+
+    // 키워드 분석
+    const keywords = this.extractKeywords(reviews);
+
+    // 인사이트 생성
+    const insights = this.generateReviewInsights(reviews, ratingDistribution, keywords);
+
+    return {
+      summary: {
+        totalReviews: reviews.length,
+        averageRating: Math.round(averageRating * 10) / 10,
+        ratingDistribution: ratingDistribution,
+        imageReviewRate: Math.round((imageReviewCount / reviews.length) * 100)
+      },
+      keywords: keywords,
+      insights: insights,
+      optionAnalysis: this.analyzeReviewsByOption(reviews)
+    };
+  }
+
+  // 키워드 추출 (간단한 텍스트 분석)
+  extractKeywords(reviews) {
+    // 긍정 키워드
+    const positiveWords = [
+      '좋아요', '만족', '추천', '최고', '훌륭', '완벽', '빠른', '친절', '깨끗',
+      '튼튼', '예쁘', '이쁘', '가성비', '품질', '배송', '빠름', '든든', '편해',
+      '유용', '실용', '괜찮', '탁월', '우수', '편리', '쾌적', '산뜻'
+    ];
+
+    // 부정 키워드
+    const negativeWords = [
+      '별로', '실망', '불만', '아쉬', '후회', '최악', '불량', '불편', '느림',
+      '작아', '커서', '냄새', '비싸', '싸구려', '파손', '고장', '오래', '늦',
+      '불친절', '더러', '지저분', '약해', '부실', '나쁨'
+    ];
+
+    const positiveCount = {};
+    const negativeCount = {};
+
+    reviews.forEach(review => {
+      const content = review.content.toLowerCase();
+
+      // 긍정 키워드 카운트
+      positiveWords.forEach(word => {
+        if (content.includes(word)) {
+          positiveCount[word] = (positiveCount[word] || 0) + 1;
+        }
+      });
+
+      // 부정 키워드 카운트
+      negativeWords.forEach(word => {
+        if (content.includes(word)) {
+          negativeCount[word] = (negativeCount[word] || 0) + 1;
+        }
+      });
+    });
+
+    // 상위 키워드 정렬
+    const sortedPositive = Object.entries(positiveCount)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([word, count]) => ({ word, count, percentage: Math.round((count / reviews.length) * 100) }));
+
+    const sortedNegative = Object.entries(negativeCount)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([word, count]) => ({ word, count, percentage: Math.round((count / reviews.length) * 100) }));
+
+    return {
+      positive: sortedPositive,
+      negative: sortedNegative
+    };
+  }
+
+  // 리뷰 인사이트 생성
+  generateReviewInsights(reviews, ratingDistribution, keywords) {
+    const insights = [];
+
+    // 평점 분석
+    const highRatingRate = ((ratingDistribution[5] + ratingDistribution[4]) / reviews.length) * 100;
+    const lowRatingRate = ((ratingDistribution[1] + ratingDistribution[2]) / reviews.length) * 100;
+
+    if (highRatingRate >= 80) {
+      insights.push({
+        type: 'positive',
+        icon: '⭐',
+        title: '높은 고객 만족도',
+        description: `전체 리뷰의 ${Math.round(highRatingRate)}%가 4-5점 평가입니다.`
+      });
+    }
+
+    if (lowRatingRate >= 20) {
+      insights.push({
+        type: 'warning',
+        icon: '⚠️',
+        title: '부정 리뷰 주의',
+        description: `전체 리뷰의 ${Math.round(lowRatingRate)}%가 1-2점 평가입니다.`
+      });
+    }
+
+    // 긍정 키워드 인사이트
+    if (keywords.positive.length > 0) {
+      const topPositive = keywords.positive.slice(0, 3).map(k => k.word).join(', ');
+      insights.push({
+        type: 'strength',
+        icon: '💪',
+        title: '주요 강점',
+        description: `고객들이 강조하는 장점: ${topPositive}`
+      });
+    }
+
+    // 부정 키워드 인사이트
+    if (keywords.negative.length > 0) {
+      const topNegative = keywords.negative.slice(0, 3).map(k => k.word).join(', ');
+      insights.push({
+        type: 'weakness',
+        icon: '🔍',
+        title: '개선 필요 사항',
+        description: `자주 언급되는 불만: ${topNegative}`
+      });
+    }
+
+    return insights;
+  }
+
+  // 옵션별 리뷰 분석
+  analyzeReviewsByOption(reviews) {
+    const optionStats = {};
+
+    reviews.forEach(review => {
+      const option = review.option || '기본';
+
+      if (!optionStats[option]) {
+        optionStats[option] = {
+          count: 0,
+          totalRating: 0,
+          reviews: []
+        };
+      }
+
+      optionStats[option].count++;
+      optionStats[option].totalRating += review.rating;
+      optionStats[option].reviews.push(review);
+    });
+
+    // 평균 계산
+    Object.keys(optionStats).forEach(option => {
+      const stats = optionStats[option];
+      stats.averageRating = Math.round((stats.totalRating / stats.count) * 10) / 10;
+    });
+
+    return optionStats;
   }
 
   // 옵션 정보 추출

@@ -54,6 +54,16 @@ class CoupangAnalysisManager {
           sendResponse({ data: exportData });
           break;
 
+        case 'compareReviews':
+          const comparison = await this.compareCompetitorReviews(message.products);
+          sendResponse({ comparison });
+          break;
+
+        case 'generatePageContent':
+          const pageContent = await this.generateProductPageContent(message.productData);
+          sendResponse({ content: pageContent });
+          break;
+
         default:
           sendResponse({ error: '알 수 없는 액션입니다.' });
       }
@@ -359,6 +369,395 @@ class CoupangAnalysisManager {
       console.error('데이터 내보내기 오류:', error);
       throw error;
     }
+  }
+
+  // 경쟁사 리뷰 비교 분석
+  async compareCompetitorReviews(products) {
+    try {
+      console.log('🔍 경쟁사 리뷰 비교 분석 시작...');
+
+      if (!products || products.length === 0) {
+        return { error: '비교할 제품이 없습니다.' };
+      }
+
+      // 각 제품의 리뷰 데이터 수집
+      const reviewComparison = {
+        summary: {
+          totalProducts: products.length,
+          totalReviews: 0,
+          averageRating: 0
+        },
+        products: [],
+        commonStrengths: [],
+        commonWeaknesses: [],
+        differentiators: [],
+        recommendations: []
+      };
+
+      // 모든 긍정/부정 키워드 집계
+      const allPositiveKeywords = {};
+      const allNegativeKeywords = {};
+
+      products.forEach(product => {
+        if (product.reviewData && product.reviewData.analysis) {
+          const analysis = product.reviewData.analysis;
+
+          reviewComparison.totalReviews += analysis.summary.totalReviews || 0;
+
+          // 제품별 요약
+          reviewComparison.products.push({
+            name: product.name,
+            reviews: analysis.summary.totalReviews,
+            rating: analysis.summary.averageRating,
+            imageReviewRate: analysis.summary.imageReviewRate,
+            topStrengths: analysis.keywords.positive.slice(0, 3),
+            topWeaknesses: analysis.keywords.negative.slice(0, 3),
+            insights: analysis.insights
+          });
+
+          // 키워드 집계
+          analysis.keywords.positive.forEach(kw => {
+            allPositiveKeywords[kw.word] = (allPositiveKeywords[kw.word] || 0) + kw.count;
+          });
+
+          analysis.keywords.negative.forEach(kw => {
+            allNegativeKeywords[kw.word] = (allNegativeKeywords[kw.word] || 0) + kw.count;
+          });
+        }
+      });
+
+      // 평균 평점 계산
+      const ratingsSum = reviewComparison.products.reduce((sum, p) => sum + p.rating, 0);
+      reviewComparison.summary.averageRating =
+        Math.round((ratingsSum / reviewComparison.products.length) * 10) / 10;
+
+      // 공통 강점 (여러 제품에서 언급되는 긍정 키워드)
+      reviewComparison.commonStrengths = Object.entries(allPositiveKeywords)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([word, count]) => ({
+          keyword: word,
+          mentions: count,
+          description: `고객들이 자주 언급하는 긍정 요소`
+        }));
+
+      // 공통 약점 (여러 제품에서 언급되는 부정 키워드)
+      reviewComparison.commonWeaknesses = Object.entries(allNegativeKeywords)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([word, count]) => ({
+          keyword: word,
+          mentions: count,
+          description: `경쟁사 제품들의 공통된 불만사항`
+        }));
+
+      // 차별화 포인트 발견
+      reviewComparison.differentiators = this.findDifferentiators(reviewComparison.products);
+
+      // 상세페이지 제작 추천사항
+      reviewComparison.recommendations = this.generatePageRecommendations(
+        reviewComparison.commonStrengths,
+        reviewComparison.commonWeaknesses,
+        reviewComparison.differentiators
+      );
+
+      return reviewComparison;
+    } catch (error) {
+      console.error('리뷰 비교 분석 오류:', error);
+      return { error: error.message };
+    }
+  }
+
+  // 차별화 포인트 찾기
+  findDifferentiators(products) {
+    const differentiators = [];
+
+    // 평점이 높은 제품의 강점 분석
+    const topRated = products.filter(p => p.rating >= 4.5);
+    const lowRated = products.filter(p => p.rating < 4.0);
+
+    if (topRated.length > 0) {
+      const topStrengths = topRated.flatMap(p => p.topStrengths.map(s => s.word));
+      differentiators.push({
+        type: 'success_factor',
+        title: '고평점 제품의 성공 요인',
+        keywords: [...new Set(topStrengths)].slice(0, 5),
+        suggestion: '이러한 요소들을 상세페이지에 강조하세요'
+      });
+    }
+
+    if (lowRated.length > 0) {
+      const commonComplaints = lowRated.flatMap(p => p.topWeaknesses.map(w => w.word));
+      differentiators.push({
+        type: 'avoid',
+        title: '저평점 제품의 공통 문제점',
+        keywords: [...new Set(commonComplaints)].slice(0, 5),
+        suggestion: '이러한 문제점을 개선한 제품으로 차별화하세요'
+      });
+    }
+
+    // 이미지 리뷰 비율 분석
+    const avgImageRate = products.reduce((sum, p) => sum + p.imageReviewRate, 0) / products.length;
+    if (avgImageRate < 30) {
+      differentiators.push({
+        type: 'opportunity',
+        title: '이미지 리뷰 기회',
+        keywords: ['포토리뷰', '이미지', '실사용후기'],
+        suggestion: `경쟁사의 이미지 리뷰 비율이 ${Math.round(avgImageRate)}%로 낮습니다. 고품질 이미지를 활용한 상세페이지를 제작하세요.`
+      });
+    }
+
+    return differentiators;
+  }
+
+  // 상세페이지 제작 추천사항
+  generatePageRecommendations(strengths, weaknesses, differentiators) {
+    const recommendations = [];
+
+    // 강점 기반 추천
+    if (strengths.length > 0) {
+      recommendations.push({
+        section: '핵심 메시지',
+        priority: 'high',
+        content: `고객들이 중요하게 생각하는 요소: ${strengths.slice(0, 3).map(s => s.keyword).join(', ')}`,
+        action: '이러한 키워드를 상세페이지 상단에 배치하고, 시각적으로 강조하세요.'
+      });
+    }
+
+    // 약점 개선 추천
+    if (weaknesses.length > 0) {
+      recommendations.push({
+        section: '차별화 전략',
+        priority: 'high',
+        content: `경쟁사의 주요 불만사항: ${weaknesses.slice(0, 3).map(w => w.keyword).join(', ')}`,
+        action: '이러한 문제점을 개선했다는 것을 명확히 보여주는 콘텐츠를 제작하세요.'
+      });
+    }
+
+    // 상세페이지 구성 추천
+    recommendations.push({
+      section: '상세페이지 구성',
+      priority: 'medium',
+      content: '효과적인 상세페이지 구조',
+      action: `
+1. 상단: 핵심 장점 3가지 (${strengths.slice(0, 3).map(s => s.keyword).join(', ')})
+2. 중단: 경쟁사 대비 개선점 강조 (${weaknesses.slice(0, 2).map(w => w.keyword).join(', ')} 해결)
+3. 하단: 실사용 이미지 및 고객 후기
+4. FAQ: 자주 묻는 질문 선제 대응
+      `.trim()
+    });
+
+    // 이미지 전략
+    recommendations.push({
+      section: '이미지 전략',
+      priority: 'medium',
+      content: '고품질 이미지로 신뢰도 향상',
+      action: '제품의 디테일, 사용 시나리오, Before/After 비교 이미지를 활용하세요.'
+    });
+
+    // 키워드 최적화
+    if (strengths.length > 0 || weaknesses.length > 0) {
+      const allKeywords = [
+        ...strengths.map(s => s.keyword),
+        ...weaknesses.map(w => `개선된 ${w.keyword}`)
+      ];
+
+      recommendations.push({
+        section: '검색 최적화',
+        priority: 'low',
+        content: '상세페이지 키워드 최적화',
+        action: `다음 키워드들을 자연스럽게 포함하세요: ${allKeywords.slice(0, 5).join(', ')}`
+      });
+    }
+
+    return recommendations;
+  }
+
+  // 상세페이지 콘텐츠 생성
+  async generateProductPageContent(productData) {
+    try {
+      console.log('📄 상세페이지 콘텐츠 생성 중...');
+
+      if (!productData || !productData.reviewData) {
+        return { error: '리뷰 데이터가 없습니다.' };
+      }
+
+      const analysis = productData.reviewData.analysis;
+      const pageContent = {
+        metadata: {
+          productName: productData.name,
+          generatedAt: new Date().toISOString()
+        },
+
+        // 핵심 카피 (상단 메시지)
+        heroSection: {
+          mainCopy: this.generateMainCopy(analysis),
+          subCopies: this.generateSubCopies(analysis),
+          trustBadges: this.generateTrustBadges(analysis)
+        },
+
+        // 주요 특징 섹션
+        features: this.generateFeatureSection(analysis),
+
+        // 고객 후기 활용
+        testimonials: this.generateTestimonialSection(productData.reviewData.reviews),
+
+        // FAQ 섹션
+        faq: this.generateFAQ(analysis),
+
+        // 경쟁 우위 섹션
+        competitiveAdvantages: this.generateCompetitiveAdvantages(analysis)
+      };
+
+      return pageContent;
+    } catch (error) {
+      console.error('콘텐츠 생성 오류:', error);
+      return { error: error.message };
+    }
+  }
+
+  // 메인 카피 생성
+  generateMainCopy(analysis) {
+    if (analysis.keywords.positive.length === 0) {
+      return '고품질 상품을 만나보세요';
+    }
+
+    const topKeyword = analysis.keywords.positive[0].word;
+    const templates = [
+      `${topKeyword} 제품을 찾으신다면, 이것이 정답입니다`,
+      `고객이 ${topKeyword}하다고 인정한 제품`,
+      `${topKeyword} 검증된 베스트셀러`
+    ];
+
+    return templates[Math.floor(Math.random() * templates.length)];
+  }
+
+  // 서브 카피 생성
+  generateSubCopies(analysis) {
+    const copies = [];
+    const positives = analysis.keywords.positive.slice(0, 3);
+
+    positives.forEach(kw => {
+      copies.push(`✓ ${kw.percentage}%의 고객이 ${kw.word}하다고 평가`);
+    });
+
+    if (analysis.summary.imageReviewRate > 30) {
+      copies.push(`✓ 포토리뷰 ${analysis.summary.imageReviewRate}% - 실제 구매 고객의 생생한 후기`);
+    }
+
+    return copies;
+  }
+
+  // 신뢰 배지 생성
+  generateTrustBadges(analysis) {
+    const badges = [];
+
+    if (analysis.summary.averageRating >= 4.5) {
+      badges.push({
+        icon: '⭐',
+        text: `평점 ${analysis.summary.averageRating}/5.0`,
+        type: 'rating'
+      });
+    }
+
+    if (analysis.summary.totalReviews >= 100) {
+      badges.push({
+        icon: '💬',
+        text: `${analysis.summary.totalReviews.toLocaleString()}개 리뷰`,
+        type: 'reviews'
+      });
+    }
+
+    const highRatingRate = ((analysis.summary.ratingDistribution[5] || 0) +
+                            (analysis.summary.ratingDistribution[4] || 0)) /
+                            analysis.summary.totalReviews * 100;
+
+    if (highRatingRate >= 80) {
+      badges.push({
+        icon: '👍',
+        text: `고객 만족도 ${Math.round(highRatingRate)}%`,
+        type: 'satisfaction'
+      });
+    }
+
+    return badges;
+  }
+
+  // 특징 섹션 생성
+  generateFeatureSection(analysis) {
+    const features = [];
+    const positives = analysis.keywords.positive.slice(0, 5);
+
+    positives.forEach((kw, index) => {
+      features.push({
+        order: index + 1,
+        title: kw.word,
+        description: `${kw.percentage}%의 고객이 만족한 ${kw.word} 포인트`,
+        emphasis: kw.percentage >= 50 ? 'high' : 'medium'
+      });
+    });
+
+    return features;
+  }
+
+  // 고객 후기 섹션 생성
+  generateTestimonialSection(reviews) {
+    if (!reviews || reviews.length === 0) {
+      return [];
+    }
+
+    // 평점 높고, 내용이 있는 리뷰 선별
+    const goodReviews = reviews
+      .filter(r => r.rating >= 4.5 && r.content.length > 20)
+      .sort((a, b) => b.helpful - a.helpful)
+      .slice(0, 5);
+
+    return goodReviews.map(review => ({
+      rating: review.rating,
+      content: review.content.substring(0, 100) + (review.content.length > 100 ? '...' : ''),
+      author: review.author,
+      date: review.date,
+      hasImage: review.hasImage
+    }));
+  }
+
+  // FAQ 생성
+  generateFAQ(analysis) {
+    const faq = [];
+
+    // 부정 키워드 기반 FAQ
+    const negatives = analysis.keywords.negative.slice(0, 3);
+    negatives.forEach(kw => {
+      faq.push({
+        question: `${kw.word}은(는) 괜찮나요?`,
+        answer: `저희 제품은 ${kw.word} 문제를 개선하여 더 나은 품질을 제공합니다.`
+      });
+    });
+
+    // 일반적인 FAQ 추가
+    faq.push({
+      question: '배송은 얼마나 걸리나요?',
+      answer: '주문 후 평균 1-2일 내 배송됩니다.'
+    });
+
+    return faq;
+  }
+
+  // 경쟁 우위 섹션
+  generateCompetitiveAdvantages(analysis) {
+    const advantages = [];
+
+    // 긍정 키워드 기반 우위
+    const topStrengths = analysis.keywords.positive.slice(0, 3);
+    topStrengths.forEach(strength => {
+      advantages.push({
+        title: `${strength.word} 검증`,
+        description: `실제 구매 고객의 ${strength.percentage}%가 ${strength.word}하다고 평가`,
+        icon: '✓'
+      });
+    });
+
+    return advantages;
   }
 }
 
